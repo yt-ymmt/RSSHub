@@ -38,7 +38,7 @@ export const route: Route = {
 
 async function handler(ctx) {
     const id = ctx.req.param('id');
-    const { count, include_rts, only_media } = utils.parseRouteParams(ctx.req.param('routeParams'));
+    const { count, include_rts, only_media, min_faves, min_retweets } = utils.parseRouteParams(ctx.req.param('routeParams'));
     const params = count ? { count } : {};
 
     await api.init();
@@ -48,6 +48,9 @@ async function handler(ctx) {
     }
     if (only_media) {
         data = utils.keepOnlyMedia(data);
+    }
+    if (min_faves || min_retweets) {
+        data = utils.filterByEngagement(data, { minFaves: min_faves, minRetweets: min_retweets });
     }
 
     return {

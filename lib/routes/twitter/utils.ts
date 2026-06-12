@@ -60,6 +60,7 @@ const ProcessFeed = (ctx, { data = [] }, params = {}) => {
         addLinkForPics: fallback(params.addLinkForPics, queryToBoolean(routeParams.get('addLinkForPics')), false),
         showTimestampInDescription: fallback(params.showTimestampInDescription, queryToBoolean(routeParams.get('showTimestampInDescription')), false),
         showQuotedInTitle: fallback(params.showQuotedInTitle, queryToBoolean(routeParams.get('showQuotedInTitle')), false),
+        showEngagement: fallback(params.showEngagement, queryToBoolean(routeParams.get('showEngagement')), false),
 
         widthOfPics: fallback(params.widthOfPics, queryToInteger(routeParams.get('widthOfPics')), -1),
         heightOfPics: fallback(params.heightOfPics, queryToInteger(routeParams.get('heightOfPics')), -1),
@@ -87,6 +88,7 @@ const ProcessFeed = (ctx, { data = [] }, params = {}) => {
         addLinkForPics,
         showTimestampInDescription,
         showQuotedInTitle,
+        showEngagement,
         mediaNumber,
         showEmojiForSubscriberOnly,
         showSymbolForSubscriberOnly,
@@ -403,6 +405,11 @@ const ProcessFeed = (ctx, { data = [] }, params = {}) => {
             description += `<small>${parseDate(item.created_at)}</small>`;
         }
 
+        if (showEngagement) {
+            // item is the effective tweet (retweeted_status || original); legacy carries favorite_count/retweet_count
+            description += `<br><small>❤️ ${item.favorite_count || 0} · 🔁 ${item.retweet_count || 0}</small>`;
+        }
+
         const link =
             originalItem.user?.screen_name && (originalItem.id_str || originalItem.conversation_id_str)
                 ? `https://x.com/${originalItem.user?.screen_name}/status/${originalItem.id_str || originalItem.conversation_id_str}`
@@ -455,6 +462,8 @@ const ProcessFeed = (ctx, { data = [] }, params = {}) => {
 const parseRouteParams = (routeParams) => {
     let count, include_replies, include_rts, only_media;
     let force_web_api = false;
+    let min_faves = 0;
+    let min_retweets = 0;
     switch (routeParams) {
         case 'exclude_rts_replies':
         case 'exclude_replies_rts':
@@ -482,9 +491,11 @@ const parseRouteParams = (routeParams) => {
             include_rts = fallback(undefined, queryToBoolean(parsed.get('includeRts')), true);
             force_web_api = fallback(undefined, queryToBoolean(parsed.get('forceWebApi')), false);
             only_media = fallback(undefined, queryToBoolean(parsed.get('onlyMedia')), false);
+            min_faves = fallback(undefined, queryToInteger(parsed.get('minFaves')), 0);
+            min_retweets = fallback(undefined, queryToInteger(parsed.get('minRetweets')), 0);
         }
     }
-    return { count, include_replies, include_rts, force_web_api, only_media };
+    return { count, include_replies, include_rts, force_web_api, only_media, min_faves, min_retweets };
 };
 
 export const excludeRetweet = function (tweets) {
@@ -503,9 +514,22 @@ export const keepOnlyMedia = function (tweets) {
     return excluded;
 };
 
+// Keep only tweets whose engagement meets the given thresholds.
+// For retweets, the original tweet's counts (retweeted_status) are used so buzz is judged on the source post.
+export const filterByEngagement = function (tweets, { minFaves = 0, minRetweets = 0 } = {}) {
+    if (!minFaves && !minRetweets) {
+        return tweets;
+    }
+    return tweets.filter((t) => {
+        const eff = t.retweeted_status || t;
+        return (eff.favorite_count || 0) >= minFaves && (eff.retweet_count || 0) >= minRetweets;
+    });
+};
+
 export default {
     ProcessFeed,
     parseRouteParams,
     excludeRetweet,
     keepOnlyMedia,
+    filterByEngagement,
 };
